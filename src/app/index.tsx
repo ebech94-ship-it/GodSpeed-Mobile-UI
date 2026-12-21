@@ -3,16 +3,18 @@ import { LOCATIONS } from '@/data/locations';
 import { OPERATORS } from '@/data/transportData';
 import * as Contacts from 'expo-contacts';
 import { Redirect, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { db } from '@/firebase/config';
+import { doc, onSnapshot } from 'firebase/firestore';
 import {
   Alert,
   Image,
   Linking,
   Modal,
   Pressable,
- 
+
   ScrollView,
   StyleSheet,
   Text,
@@ -39,6 +41,31 @@ export default function HomeScreen() {
 const [callMode, setCallMode] = useState<'main' | 'family'>('main');
 const [phoneNumber, setPhoneNumber] = useState('');
 const [contacts, setContacts] = useState<any[]>([]);
+
+const [verificationStatus, setVerificationStatus] =
+  useState<string>('loading');
+
+useEffect(() => {
+  if (!user) return;
+
+  const unsubscribe = onSnapshot(
+    doc(db, 'identityVerifications', user.uid),
+    (snapshot) => {
+      setVerificationStatus(
+        snapshot.exists()
+          ? snapshot.data().status || 'pending'
+          : 'not_submitted'
+      );
+    },
+    (error) => {
+      console.error('Verification status error:', error);
+      setVerificationStatus('unknown');
+    }
+  );
+
+  return unsubscribe;
+}, [user]);
+
 
 
   if (loading) {
@@ -108,6 +135,52 @@ const openPhoneContacts = async () => {
             </Pressable>
           </View>
 
+      {/* IDENTITY VERIFICATION STATUS */}
+{verificationStatus !== 'loading' &&
+ verificationStatus !== 'unknown' && (
+  <Pressable
+    style={styles.verificationCard}
+    onPress={() => {
+      if (
+        verificationStatus === 'not_submitted' ||
+        verificationStatus === 'rejected'
+      ) {
+        router.push('/verification');
+      }
+    }}
+  >
+    <View style={{ flex: 1 }}>
+      <Text style={styles.verificationTitle}>
+        {verificationStatus === 'verified'
+          ? '✓ Identity Verified'
+          : verificationStatus === 'pending'
+          ? '⏳ Verification Pending'
+          : verificationStatus === 'rejected'
+          ? 'Identity Verification Rejected'
+          : 'Verify Your Identity'}
+      </Text>
+
+      <Text style={styles.verificationDescription}>
+        {verificationStatus === 'verified'
+          ? 'Your account identity has been approved.'
+          : verificationStatus === 'pending'
+          ? 'Your documents have been submitted and are awaiting admin review.'
+          : verificationStatus === 'rejected'
+          ? 'Please review and resubmit your identity documents.'
+          : 'Submit your identity document to complete verification.'}
+      </Text>
+    </View>
+
+    {(verificationStatus === 'not_submitted' ||
+      verificationStatus === 'rejected') && (
+      <Text style={styles.verificationAction}>
+        {verificationStatus === 'rejected' ? 'Retry →' : 'Verify →'}
+      </Text>
+    )}
+  </Pressable>
+)}
+
+     
           {/* HERO */}
           <View style={styles.heroCard}>
             <Image
@@ -1797,4 +1870,34 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 8,
   },
+  verificationCard: {
+  backgroundColor: '#E8F1FB',
+  borderRadius: 16,
+  padding: 15,
+  marginBottom: 18,
+  flexDirection: 'row',
+  alignItems: 'center',
+  borderWidth: 1,
+  borderColor: '#C9DDF2',
+},
+
+verificationTitle: {
+  color: '#0B1F3A',
+  fontSize: 13,
+  fontWeight: '900',
+},
+
+verificationDescription: {
+  color: '#526274',
+  fontSize: 10,
+  lineHeight: 15,
+  marginTop: 5,
+},
+
+verificationAction: {
+  color: '#1976D2',
+  fontSize: 11,
+  fontWeight: '900',
+  marginLeft: 8,
+},
 });
