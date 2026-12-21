@@ -3,16 +3,16 @@ import { useRouter } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -45,22 +45,43 @@ export default function LoginScreen() {
 
       router.replace('/');
     } catch (error: any) {
-      let message = 'Unable to log in. Please try again.';
+  console.log('FIREBASE LOGIN ERROR:', error?.code);
+  console.log('FIREBASE LOGIN MESSAGE:', error?.message);
 
-      if (
-        error?.code === 'auth/invalid-credential' ||
-        error?.code === 'auth/wrong-password' ||
-        error?.code === 'auth/user-not-found'
-      ) {
-        message = 'The email or password is incorrect.';
-      } else if (error?.code === 'auth/invalid-email') {
-        message = 'Please enter a valid email address.';
-      }
+  let message = 'Unable to log in. Please try again.';
 
-      Alert.alert('Login failed', message);
-    } finally {
-      setLoading(false);
-    }
+  switch (error?.code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      message = 'The email or password is incorrect.';
+      break;
+
+    case 'auth/user-disabled':
+      message = 'This account has been disabled.';
+      break;
+
+    case 'auth/too-many-requests':
+      message = 'Too many attempts. Please try again later.';
+      break;
+
+    case 'auth/operation-not-allowed':
+      message = 'Email and password login is not enabled.';
+      break;
+
+    case 'auth/network-request-failed':
+      message = 'Network error. Check your internet connection.';
+      break;
+
+    case 'auth/invalid-api-key':
+      message = 'Firebase configuration error.';
+      break;
+  }
+
+  Alert.alert('Login failed', message);
+} finally {
+  setLoading(false);
+}
   };
 
   return (

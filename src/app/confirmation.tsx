@@ -1,6 +1,14 @@
-
+import { useAuth } from '@/auth/AuthContext';
+import { db } from '@/firebase/config';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  addDoc,
+  collection,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -11,10 +19,11 @@ import {
 
 export default function ConfirmationScreen() {
   const router = useRouter();
+  const { user, profile } = useAuth();
 
   const {
     tripId,
-     operatorId,
+    operatorId,
     from,
     to,
     date,
@@ -27,8 +36,8 @@ export default function ConfirmationScreen() {
     phone,
     paymentMethod,
   } = useLocalSearchParams<{
-  tripId?: string;
-   operatorId?: string;
+    tripId?: string;
+    operatorId?: string;
     from?: string;
     to?: string;
     date?: string;
@@ -42,8 +51,15 @@ export default function ConfirmationScreen() {
     paymentMethod?: string;
   }>();
 
- const bookingReference = `GST-${Date.now()}`;
- 
+  const [bookingReference, setBookingReference] = useState('');
+  const [saving, setSaving] = useState(true);
+  const [saveError, setSaveError] = useState('');
+
+  const createdRef = useRef(false);
+
+  const passengerCount = Number(passengers || 1);
+  const totalAmount = Number(total || 0);
+
   const paymentLabel =
     paymentMethod === 'mtn'
       ? 'MTN Mobile Money'
@@ -51,8 +67,161 @@ export default function ConfirmationScreen() {
         ? 'Orange Money'
         : 'Bank Card';
 
-  const passengerCount = Number(passengers || 1);
-  const totalAmount = Number(total || 0);
+  useEffect(() => {
+    if (createdRef.current) return;
+
+    if (!user?.uid) {
+      return;
+    }
+
+    createdRef.current = true;
+
+    async function createBooking() {
+      try {
+        const reference = `GST-${Date.now()}`;
+
+        const bookingData = {
+          passengerId: user.uid,
+          passengerName:
+            fullName || profile?.fullName || 'Passenger',
+          passengerPhone:
+            phone || profile?.phone || '',
+
+          operatorId: operatorId || '',
+          tripId: tripId || '',
+
+          from: from || '',
+          to: to || '',
+          date: date || '',
+          departure: departure || '',
+          arrival: arrival || '',
+
+          passengers: passengerCount,
+          seats: seats || '',
+
+          pricePerPassenger:
+            passengerCount > 0
+              ? totalAmount / passengerCount
+              : totalAmount,
+
+          totalAmount,
+
+          paymentMethod:
+            paymentMethod || 'card',
+
+          paymentStatus: 'paid',
+          bookingStatus: 'confirmed',
+
+          bookingReference: reference,
+
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+
+        const bookingRef = await addDoc(
+          collection(db, 'bookings'),
+          bookingData
+        );
+
+        await addDoc(collection(db, 'payments'), {
+          bookingId: bookingRef.id,
+          passengerId: user.uid,
+          operatorId: operatorId || '',
+          tripId: tripId || '',
+
+          amount: totalAmount,
+
+          method: paymentMethod || 'card',
+          status: 'paid',
+
+          createdAt: serverTimestamp(),
+        });
+
+        setBookingReference(reference);
+      } catch (error) {
+        console.error(
+          '🔥 BOOKING CREATION ERROR:',
+          error
+        );
+
+        setSaveError(
+          'We could not save your booking. Please try again.'
+        );
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    createBooking();
+  }, [
+    user?.uid,
+    profile?.fullName,
+    profile?.phone,
+    operatorId,
+    tripId,
+    from,
+    to,
+    date,
+    passengers,
+    departure,
+    arrival,
+    seats,
+    total,
+    fullName,
+    phone,
+    paymentMethod,
+    passengerCount,
+    totalAmount,
+  ]);
+
+  if (saving) {
+    return (
+      <SafeAreaView style={styles.loadingScreen}>
+        <View style={styles.loadingCircle}>
+          <ActivityIndicator
+            size="large"
+            color="#1976D2"
+          />
+        </View>
+
+        <Text style={styles.loadingTitle}>
+          Confirming your booking
+        </Text>
+
+        <Text style={styles.loadingSubtitle}>
+          Please wait while we save your reservation.
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (saveError || !bookingReference) {
+    return (
+      <SafeAreaView style={styles.loadingScreen}>
+        <View style={styles.errorCircle}>
+          <Text style={styles.errorIcon}>!</Text>
+        </View>
+
+        <Text style={styles.loadingTitle}>
+          Booking could not be saved
+        </Text>
+
+        <Text style={styles.loadingSubtitle}>
+          {saveError ||
+            'Something went wrong while creating your booking.'}
+        </Text>
+
+        <Pressable
+          style={styles.retryButton}
+          onPress={() => router.back()}
+        >
+          <Text style={styles.retryText}>
+            GO BACK
+          </Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -102,9 +271,11 @@ export default function ConfirmationScreen() {
           <View style={styles.routeRow}>
             <View style={styles.routePoint}>
               <Text style={styles.label}>FROM</Text>
+
               <Text style={styles.city}>
                 {from || 'Kumba'}
               </Text>
+
               <Text style={styles.time}>
                 {departure || '06:30'}
               </Text>
@@ -112,6 +283,7 @@ export default function ConfirmationScreen() {
 
             <View style={styles.routeMiddle}>
               <Text style={styles.arrow}>→</Text>
+
               <Text style={styles.duration}>
                 6h 30m
               </Text>
@@ -119,9 +291,11 @@ export default function ConfirmationScreen() {
 
             <View style={styles.routePoint}>
               <Text style={styles.label}>TO</Text>
+
               <Text style={styles.city}>
                 {to || 'Yaoundé'}
               </Text>
+
               <Text style={styles.time}>
                 {arrival || '13:00'}
               </Text>
@@ -134,8 +308,9 @@ export default function ConfirmationScreen() {
             <Text style={styles.infoLabel}>
               Passenger
             </Text>
+
             <Text style={styles.infoValue}>
-              {fullName || 'Passenger'}
+              {fullName || profile?.fullName || 'Passenger'}
             </Text>
           </View>
 
@@ -143,6 +318,7 @@ export default function ConfirmationScreen() {
             <Text style={styles.infoLabel}>
               Passengers
             </Text>
+
             <Text style={styles.infoValue}>
               {passengerCount}
             </Text>
@@ -152,6 +328,7 @@ export default function ConfirmationScreen() {
             <Text style={styles.infoLabel}>
               Seat(s)
             </Text>
+
             <Text style={styles.infoValue}>
               {seats || 'Not selected'}
             </Text>
@@ -161,6 +338,7 @@ export default function ConfirmationScreen() {
             <Text style={styles.infoLabel}>
               Payment
             </Text>
+
             <Text style={styles.infoValue}>
               {paymentLabel}
             </Text>
@@ -170,6 +348,7 @@ export default function ConfirmationScreen() {
             <Text style={styles.totalLabel}>
               Amount paid
             </Text>
+
             <Text style={styles.totalValue}>
               {totalAmount.toLocaleString()} FCFA
             </Text>
@@ -205,8 +384,8 @@ export default function ConfirmationScreen() {
               pathname: '/ticket',
               params: {
                 bookingReference,
-                 tripId: tripId || '',
-                  operatorId: operatorId || '',
+                tripId: tripId || '',
+                operatorId: operatorId || '',
                 from: from || 'Kumba',
                 to: to || 'Yaoundé',
                 date: date || '',
@@ -215,8 +394,11 @@ export default function ConfirmationScreen() {
                 arrival: arrival || '13:00',
                 seats: seats || '',
                 total: totalAmount.toString(),
-                fullName: fullName || 'Passenger',
-                phone: phone || '',
+                fullName:
+                  fullName ||
+                  profile?.fullName ||
+                  'Passenger',
+                phone: phone || profile?.phone || '',
                 paymentMethod:
                   paymentMethod || 'card',
               },
@@ -227,6 +409,7 @@ export default function ConfirmationScreen() {
             <Text style={styles.ticketButtonText}>
               VIEW DIGITAL TICKET
             </Text>
+
             <Text style={styles.ticketButtonFrench}>
               Voir le billet numérique
             </Text>
@@ -258,6 +441,68 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F5F7FA',
+  },
+
+  loadingScreen: {
+    flex: 1,
+    backgroundColor: '#F5F7FA',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 30,
+  },
+
+  loadingCircle: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: '#EAF2FB',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  errorCircle: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: '#FDECEC',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  errorIcon: {
+    fontSize: 34,
+    fontWeight: '900',
+    color: '#D64545',
+  },
+
+  loadingTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#0B1F3A',
+    marginTop: 18,
+    textAlign: 'center',
+  },
+
+  loadingSubtitle: {
+    fontSize: 13,
+    color: '#7B8794',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: 8,
+  },
+
+  retryButton: {
+    marginTop: 22,
+    backgroundColor: '#1976D2',
+    borderRadius: 15,
+    paddingHorizontal: 30,
+    paddingVertical: 14,
+  },
+
+  retryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
   },
 
   content: {

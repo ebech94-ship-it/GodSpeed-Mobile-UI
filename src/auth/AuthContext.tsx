@@ -23,10 +23,8 @@ type UserProfile = {
   email?: string;
   role?: string;
   accountStatus?: string;
-  identity?: {
-    verified?: boolean;
-    verifiedAt?: any;
-  };
+ verificationStatus?: VerificationStatus;
+identityVerified?: boolean;
   trips?: number;
   tickets?: number;
   createdAt?: any;
@@ -107,8 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             });
 
             setVerificationStatus(
-              data.verification?.status || "unverified"
-            );
+  data.verificationStatus || "unverified"
+);
           } else {
             // Firebase account exists but profile does not
             setProfile(null);

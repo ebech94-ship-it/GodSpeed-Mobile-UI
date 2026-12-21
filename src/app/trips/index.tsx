@@ -1,6 +1,9 @@
 
-import { TRIPS, getOperator, getVehicle } from '@/data/transportData';
+import { getOperator, getVehicle, type TransportTrip } from '@/data/transportData';
+import { db } from '@/firebase/config';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -15,6 +18,39 @@ import {
 export default function TripsScreen() {
   const router = useRouter();
 
+  const [trips, setTrips] = useState<TransportTrip[]>([]);
+  const [loadingTrips, setLoadingTrips] = useState(true);
+  const [tripError, setTripError] = useState('');
+
+  useEffect(() => {
+    const unsubscribe = onSnapshot(
+      collection(db, 'trips'),
+      (snapshot) => {
+        const loadedTrips = snapshot.docs.map((tripDoc) => {
+          const data = tripDoc.data();
+
+          return {
+            ...data,
+            id: tripDoc.id,
+            occupiedSeats: Array.isArray(data.occupiedSeats)
+              ? data.occupiedSeats
+              : [],
+          } as TransportTrip;
+        });
+
+        setTrips(loadedTrips);
+        setLoadingTrips(false);
+        setTripError('');
+      },
+      (error) => {
+        console.error('Passenger trips loading failed:', error);
+        setTripError('Unable to load available trips.');
+        setLoadingTrips(false);
+      }
+    );
+
+    return unsubscribe;
+  }, []);
   const { from, to, date, passengers } =
     useLocalSearchParams<{
       from?: string;
@@ -22,10 +58,11 @@ export default function TripsScreen() {
       date?: string;
       passengers?: string;
     }>();
+const departureCity = from || 'All locations';
+const destinationCity = to || 'All destinations';
+const passengerCount = passengers || '1';
 
-  const departureCity = from || 'Kumba';
-  const destinationCity = to || 'Yaoundé';
-  const passengerCount = passengers || '1';
+const filteredTrips = trips;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -98,12 +135,28 @@ export default function TripsScreen() {
 
             <View style={styles.tripCountBadge}>
               <Text style={styles.tripCountText}>
-                {TRIPS.length} trips
+                {filteredTrips.length} trips
               </Text>
             </View>
           </View>
+{loadingTrips && (
+  <Text style={{ textAlign: 'center', padding: 20, color: '#7B899A' }}>
+    Loading available trips...
+  </Text>
+)}
 
-          {TRIPS.map((trip) => (
+{tripError !== '' && (
+  <Text style={{ textAlign: 'center', padding: 20, color: 'red' }}>
+    {tripError}
+  </Text>
+)}
+
+{!loadingTrips && !tripError && filteredTrips.length === 0 && (
+  <Text style={{ textAlign: 'center', padding: 20, color: '#7B899A' }}>
+    No trips available for this route and date yet.
+  </Text>
+)}
+        {filteredTrips.map((trip) => (
             <Pressable
               key={trip.id}
               style={({ pressed }) => [
@@ -118,7 +171,7 @@ export default function TripsScreen() {
                     operatorId: trip.operatorId,
                     from: trip.from,
                     to: trip.to,
-                    date: date || '',
+                    date: trip.date || '',
                     passengers: passengerCount,
                     
                   },
@@ -129,7 +182,13 @@ export default function TripsScreen() {
               {/* BUS IMAGE */}
               <View style={styles.imageContainer}>
                 <Image
-                  source={getVehicle(trip.vehicleId)?.image}
+                 source={
+  trip.tripImage
+    ? { uri: trip.tripImage }
+    : trip.vehicleImage
+      ? { uri: trip.vehicleImage }
+      : getVehicle(trip.vehicleId)?.image
+}
                   style={styles.busImage}
                   resizeMode="contain"
                 />
@@ -144,13 +203,13 @@ export default function TripsScreen() {
                 </View>
 
                 <View style={styles.brandOverlay}>
-                  <Text style={styles.brandText}>
-                    GODSPEED
-                  </Text>
-                  <Text style={styles.brandSubText}>
-                    MOBILITY
-                  </Text>
-                </View>
+  <Text style={styles.brandText}>
+    {trip.vehicleName || 'Transport'}
+  </Text>
+  <Text style={styles.brandSubText}>
+    {trip.vehicleType || 'REGISTERED VEHICLE'}
+  </Text>
+</View>
               </View>
 
               {/* CARD CONTENT */}
@@ -160,7 +219,7 @@ export default function TripsScreen() {
                 <View style={styles.tripTop}>
                   <View style={styles.companyBlock}>
                     <Text style={styles.companyName}>
-                      {getOperator(trip.operatorId)?.displayName || 'GodSpeed Mobility'}
+                     {trip.operatorName || getOperator(trip.operatorId)?.displayName || 'Transport Operator'}
                     </Text>
 
                     <Text style={styles.tripId}>
@@ -188,7 +247,7 @@ export default function TripsScreen() {
                     </Text>
 
                     <Text style={styles.timeCity}>
-                      {departureCity}
+                      {trip.from}
                     </Text>
                   </View>
 
@@ -212,7 +271,7 @@ export default function TripsScreen() {
                     </Text>
 
                     <Text style={styles.timeCity}>
-                      {destinationCity}
+                        {trip.to}
                     </Text>
                   </View>
 
@@ -228,10 +287,11 @@ export default function TripsScreen() {
 
                     <View>
                       <Text style={styles.seats}>
-                        {(() => {
-  const vehicle = getVehicle(trip.vehicleId);
-  return vehicle ? vehicle.capacity - trip.occupiedSeats.length : 0;
-})()} seats available
+                      {Math.max(
+  0,
+  (trip.vehicleCapacity || getVehicle(trip.vehicleId)?.capacity || 0) -
+  trip.occupiedSeats.length
+)} seats available
                       </Text>
 
                       <Text style={styles.seatsFrench}>
@@ -459,7 +519,7 @@ const styles = StyleSheet.create({
   /* IMAGE */
 
   imageContainer: {
-    height: 142,
+    height: 110,
     backgroundColor: '#0B1F3A',
     position: 'relative',
     overflow: 'hidden',

@@ -298,7 +298,26 @@ export default function ProfileScreen() {
             subtitle="Update your personal information"
             onPress={() => router.push('/edit-profile')}
           />
+<View style={styles.rowDivider} />
 
+<ProfileAction
+  icon="🪪"
+  title={
+    verificationStatus === 'verified'
+      ? 'Identity verification'
+      : verificationStatus === 'pending'
+      ? 'Verification pending'
+      : 'Verify your identity'
+  }
+  subtitle={
+    verificationStatus === 'verified'
+      ? 'Your identity is verified'
+      : verificationStatus === 'pending'
+      ? 'Your documents are awaiting review'
+      : 'Submit an identity document'
+  }
+  onPress={() => router.push('/verification')}
+/>
           <View style={styles.rowDivider} />
 
           <ProfileAction

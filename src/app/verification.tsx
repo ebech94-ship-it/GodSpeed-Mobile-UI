@@ -3,19 +3,16 @@ import { useRouter } from 'expo-router';
 import {
   doc,
   serverTimestamp,
-  updateDoc,
+  setDoc,
 } from 'firebase/firestore';
-import {
-  getDownloadURL,
-  ref,
-  uploadBytes,
-} from 'firebase/storage';
+
 import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,7 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { auth, db, storage } from '@/firebase/config';
+import { auth, db } from '@/firebase/config';
 
 type DocumentType =
   | 'Passport'
@@ -107,6 +104,7 @@ export default function VerificationScreen() {
         allowsEditing: true,
         quality: 0.9,
         aspect: [4, 3],
+        base64: true,
       });
 
     if (result.canceled || !result.assets?.length) {
@@ -115,10 +113,10 @@ export default function VerificationScreen() {
 
     const asset = result.assets[0];
 
-    setCurrentImage({
-      uri: asset.uri,
-      fileName: asset.fileName ?? undefined,
-    });
+  setCurrentImage({
+  uri: asset.uri,
+  fileName: asset.fileName ?? undefined,
+});
   };
 
   const takePhoto = async () => {
@@ -141,6 +139,7 @@ export default function VerificationScreen() {
         allowsEditing: true,
         quality: 0.9,
         aspect: [4, 3],
+          base64: true,
       });
 
     if (result.canceled || !result.assets?.length) {
@@ -149,10 +148,10 @@ export default function VerificationScreen() {
 
     const asset = result.assets[0];
 
-    setCurrentImage({
-      uri: asset.uri,
-      fileName: asset.fileName ?? undefined,
-    });
+  setCurrentImage({
+  uri: asset.uri,
+  fileName: asset.fileName ?? undefined,
+});
   };
 
   const removeCurrentImage = () => {
@@ -167,131 +166,126 @@ export default function VerificationScreen() {
     setBackImage(null);
     setDocumentImage(null);
   };
+  
 
-  const uploadImage = async (
-    image: SelectedImage,
-    side: DocumentSide
-  ) => {
-    const user = auth.currentUser;
 
-    if (!user) {
-      throw new Error('No authenticated user found.');
-    }
+const handleSubmit = async () => {
+  const ready = requiresFrontBack
+    ? !!frontImage && !!backImage
+    : documentType === 'Other'
+      ? !!documentImage
+      : !!frontImage;
 
-    const response = await fetch(image.uri);
-    const blob = await response.blob();
+  if (!ready) {
+    Alert.alert(
+      'Documents required',
+      requiresFrontBack
+        ? 'Please provide both the front and back of your document.'
+        : 'Please provide your document before continuing.'
+    );
+    return;
+  }
 
-    const extension =
-      image.fileName?.split('.').pop() || 'jpg';
+  const user = auth.currentUser;
 
-    const storagePath =
-      `verification/${user.uid}/${side}-${Date.now()}.${extension}`;
+  if (!user) {
+    Alert.alert('Session expired', 'Please log in again.');
+    router.replace('/auth');
+    return;
+  }
 
-    const storageRef = ref(storage, storagePath);
+  try {
+    setSubmitting(true);
 
-    await uploadBytes(storageRef, blob, {
-      contentType: 'image/jpeg',
-    });
+    const token = await user.getIdToken();
+    const formData = new FormData();
 
-    return await getDownloadURL(storageRef);
-  };
+    formData.append('documentType', documentType);
 
-  const handleSubmit = async () => {
-    const ready =
-      documentType === 'Other'
-        ? !!documentImage
-        : requiresFrontBack
-          ? !!frontImage && !!backImage
-          : !!frontImage;
+    const appendImage = async (
+      fieldName: string,
+      image: SelectedImage
+    ) => {
+      const fileName = image.fileName || `${fieldName}.jpg`;
 
-    if (!ready) {
-      Alert.alert(
-        'Documents required',
-        requiresFrontBack
-          ? 'Please provide both the front and back of your document.'
-          : 'Please provide your document before continuing.'
-      );
-      return;
-    }
+      if (Platform.OS === 'web') {
+        const response = await fetch(image.uri);
+        const blob = await response.blob();
 
-    const user = auth.currentUser;
-
-    if (!user) {
-      Alert.alert(
-        'Session expired',
-        'Please log in again before submitting your verification.'
-      );
-      router.replace('/auth');
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-
-      let frontUrl: string | null = null;
-      let backUrl: string | null = null;
-      let documentUrl: string | null = null;
-
-      if (documentType === 'Other') {
-        documentUrl = await uploadImage(
-          documentImage!,
-          'document'
-        );
+        formData.append(fieldName, blob, fileName);
       } else {
-        frontUrl = await uploadImage(
-          frontImage!,
-          'front'
-        );
-
-        if (requiresFrontBack) {
-          backUrl = await uploadImage(
-            backImage!,
-            'back'
-          );
-        }
+        formData.append(fieldName, {
+          uri: image.uri,
+          name: fileName,
+          type: 'image/jpeg',
+        } as any);
       }
+    };
 
-      await updateDoc(
-        doc(db, 'users', user.uid),
-        {
-          verification: {
-            status: 'verified',
-            documentType,
-            frontUrl,
-            backUrl,
-            documentUrl,
-            submittedAt: serverTimestamp(),
-          },
-          accountStatus: 'active',
-identity: {
-  verified: true,
-  verifiedAt: serverTimestamp(),
-},
-updatedAt: serverTimestamp(),
-        }
-      );
-
-      Alert.alert(
-        'Verification complete',
-        'Your identity verification is complete. Your GodSpeed Mobility account is now active.',
-        [
-          {
-            text: 'Continue',
-            onPress: () => router.replace('/'),
-          },
-        ]
-      );
-    } catch (error) {
-      console.error('Verification upload error:', error);
-
-      Alert.alert(
-        'Upload failed',
-        'We could not upload your documents. Please check your connection and try again.'
-      );
-    } finally {
-      setSubmitting(false);
+    if (requiresFrontBack) {
+      await appendImage('frontImage', frontImage!);
+      await appendImage('backImage', backImage!);
+    } else if (documentType === 'Passport') {
+      await appendImage('documentImage', frontImage!);
+    } else {
+      await appendImage('documentImage', documentImage!);
     }
-  };
+
+    const response = await fetch(
+      'https://gs-backend-5tii.onrender.com/api/identity/upload',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.message || 'Document upload failed.'
+      );
+    }
+
+    await setDoc(
+      doc(db, 'identityVerifications', user.uid),
+      {
+        userId: user.uid,
+        documentType,
+        images: result.images,
+        status: 'pending',
+        submittedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }
+    );
+
+    Alert.alert(
+      'Documents submitted',
+      'Your documents have been submitted successfully. GodSpeed Admin will review them.',
+      [
+        {
+          text: 'Continue',
+          onPress: () => router.replace('/'),
+        },
+      ]
+    );
+
+  } catch (error: any) {
+    console.error('Verification submission failed:', error);
+
+    Alert.alert(
+      'Verification Failed',
+      error?.message || 'Please try again.'
+    );
+
+  } finally {
+    setSubmitting(false);
+  }
+};
+
 
   const renderUploadRow = (
     side: DocumentSide,
@@ -565,7 +559,7 @@ updatedAt: serverTimestamp(),
               />
 
               <Text style={styles.submitLoadingText}>
-                Uploading securely...
+                Submitting documents...
               </Text>
             </>
           ) : (

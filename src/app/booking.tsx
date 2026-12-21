@@ -1,8 +1,9 @@
 
 import { useAuth } from '@/auth/AuthContext';
-import { getOperator, getTrip,  getVehicle,} from '@/data/transportData';
+import { db } from '@/firebase/config';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
 
 import {
   Alert,
@@ -16,26 +17,55 @@ import {
 
 export default function BookingScreen() {
   const router = useRouter();
-const { profile } = useAuth();
+const { profile, verificationStatus } = useAuth();
 
- const {
+const {
   tripId,
   date,
   passengers,
 } = useLocalSearchParams<{
   tripId?: string;
-   date?: string;
+  date?: string;
   passengers?: string;
 }>();
 
-const trip = tripId ? getTrip(tripId) : undefined;
+const [trip, setTrip] = useState<any>(null);
+const [loadingTrip, setLoadingTrip] = useState(true);
 
-const vehicle = trip ? getVehicle(trip.vehicleId) : undefined;
+useEffect(() => {
+  const loadTrip = async () => {
+    if (!tripId || typeof tripId !== 'string') {
+      setLoadingTrip(false);
+      return;
+    }
 
-const operator = trip ? getOperator(trip.operatorId) : undefined;
+    try {
+      const tripRef = doc(db, 'trips', tripId);
+      const tripSnap = await getDoc(tripRef);
 
-const passengerCount = Number(passengers || 1);
-const tripPrice = trip?.price ?? 0;
+      if (tripSnap.exists()) {
+        setTrip({
+          id: tripSnap.id,
+          ...tripSnap.data(),
+        });
+      } else {
+        setTrip(null);
+      }
+    } catch (error) {
+      console.error('Error loading trip:', error);
+      Alert.alert('Error', 'Could not load trip information.');
+    } finally {
+      setLoadingTrip(false);
+    }
+  };
+
+  loadTrip();
+}, [tripId]);
+
+const vehicleSeats = trip?.vehicleSeatLayout || [];
+
+const passengerCount = Math.max(1, Number(passengers || 1));
+const tripPrice = Number(trip?.price || 0);
 
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
 
@@ -198,7 +228,7 @@ const tripPrice = trip?.price ?? 0;
               </Text>
             </View>
 <View style={styles.seatGrid}>
-  {vehicle?.seatLayout.map((seat) => {
+  {vehicleSeats.map((seat: any) => {
     const selected = selectedSeats.includes(seat.id);
     const occupied =
       trip?.occupiedSeats.includes(seat.id) ?? false;
@@ -260,11 +290,13 @@ const tripPrice = trip?.price ?? 0;
   ]}
   disabled={selectedSeats.length !== passengerCount}
  onPress={() => {
+   console.log('CONTINUE BUTTON PRESSED');
+   console.log('Verification:', verificationStatus);
+console.log('Account status:', profile?.accountStatus);
   if (
-    profile?.verification?.status !== 'verified' ||
-    profile?.identity?.verified !== true ||
-    profile?.accountStatus !== 'active'
-  ) {
+  verificationStatus !== 'verified' ||
+  profile?.accountStatus !== 'active'
+) {
     Alert.alert(
       'Identity Verification Required',
       'Please complete your identity verification before continuing with a booking.',
@@ -291,8 +323,8 @@ const tripPrice = trip?.price ?? 0;
       to: trip?.to || 'Yaoundé',
       date: date || '',
       passengers: passengerCount.toString(),
-      departure: trip?.departure || '06:30',
-      arrival: trip?.arrival || '13:00',
+      departure: trip?.departure || '',
+arrival: trip?.arrival || '',
       price: tripPrice.toString(),
       seats: selectedSeats.join(','),
       total: totalPrice.toString(),
@@ -636,6 +668,7 @@ const styles = StyleSheet.create({
   continueButton: {
     height: 56,
     marginTop: 12,
+     marginBottom: 25,
     borderRadius: 17,
     backgroundColor: '#0B1F3A',
     flexDirection: 'row',

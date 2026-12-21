@@ -480,7 +480,17 @@ export type Operator = {
 export type TransportTrip = {
   id: string;
   operatorId: string;
+  operatorName?: string;
+
   vehicleId: string;
+  vehicleName?: string;
+  vehicleImage?: string;
+  vehicleType?: string;
+  plateNumber?: string;
+  vehicleCapacity?: number;
+
+  tripImage?: string;
+
   routeId?: string;
   from: string;
   to: string;
@@ -491,6 +501,7 @@ export type TransportTrip = {
   currency?: string;
   date: string;
   occupiedSeats: string[];
+
   status?: 'scheduled' | 'boarding' | 'departed' | 'completed' | 'cancelled';
   bookingOpen?: boolean;
 };
@@ -557,115 +568,106 @@ export const OPERATORS: Operator[] = [
 // ============================================================
 
 const GS_TECH_A_SEATS: Seat[] = [
-  // ----------------------------------------------------------
   // FRONT
-  // ----------------------------------------------------------
+  { id: 'S1', row: 0, position: 'right', column: 0 },
+  { id: 'S2', row: 0, position: 'right', column: 1 },
 
-  { id: 'A1', row: 0, position: 'right', column: 0 },
-  { id: 'A2', row: 0, position: 'right', column: 1 },
+  { id: 'S3', row: 1, position: 'left', column: 0 },
+  { id: 'S4', row: 1, position: 'left', column: 1 },
+  { id: 'S5', row: 1, position: 'left', column: 2 },
 
-  { id: 'A3', row: 1, position: 'left', column: 0 },
-  { id: 'A4', row: 1, position: 'left', column: 1 },
-  { id: 'A5', row: 1, position: 'left', column: 2 },
+  { id: 'S6', row: 1, position: 'right', column: 0 },
+  { id: 'S7', row: 1, position: 'right', column: 1 },
 
-  { id: 'A6', row: 1, position: 'right', column: 0 },
-  { id: 'A7', row: 1, position: 'right', column: 1 },
+  { id: 'S8', row: 2, position: 'left', column: 0 },
+  { id: 'S9', row: 2, position: 'left', column: 1 },
+  { id: 'S10', row: 2, position: 'left', column: 2 },
 
-  { id: 'A8', row: 2, position: 'left', column: 0 },
-  { id: 'A9', row: 2, position: 'left', column: 1 },
-  { id: 'A10', row: 2, position: 'left', column: 2 },
+  { id: 'S11', row: 2, position: 'right', column: 0 },
+  { id: 'S12', row: 2, position: 'right', column: 1 },
 
-  { id: 'A11', row: 2, position: 'right', column: 0 },
-  { id: 'A12', row: 2, position: 'right', column: 1 },
-
-  // ----------------------------------------------------------
   // MAIN CABIN
-  // ----------------------------------------------------------
+  { id: 'S13', row: 3, position: 'left', column: 0 },
+  { id: 'S14', row: 3, position: 'left', column: 1 },
+  { id: 'S15', row: 3, position: 'left', column: 2 },
 
-  { id: 'A13', row: 3, position: 'left', column: 0 },
-  { id: 'A14', row: 3, position: 'left', column: 1 },
-  { id: 'A15', row: 3, position: 'left', column: 2 },
+  { id: 'S16', row: 3, position: 'right', column: 0 },
+  { id: 'S17', row: 3, position: 'right', column: 1 },
 
-  { id: 'A16', row: 3, position: 'right', column: 0 },
-  { id: 'A17', row: 3, position: 'right', column: 1 },
+  { id: 'S18', row: 4, position: 'left', column: 0 },
+  { id: 'S19', row: 4, position: 'left', column: 1 },
+  { id: 'S20', row: 4, position: 'left', column: 2 },
 
-  { id: 'A18', row: 4, position: 'left', column: 0 },
-  { id: 'A19', row: 4, position: 'left', column: 1 },
-  { id: 'A20', row: 4, position: 'left', column: 2 },
+  { id: 'S21', row: 4, position: 'right', column: 0 },
+  { id: 'S22', row: 4, position: 'right', column: 1 },
 
-  { id: 'A21', row: 4, position: 'right', column: 0 },
-  { id: 'A22', row: 4, position: 'right', column: 1 },
+  { id: 'S23', row: 5, position: 'left', column: 0 },
+  { id: 'S24', row: 5, position: 'left', column: 1 },
+  { id: 'S25', row: 5, position: 'left', column: 2 },
 
-  { id: 'A23', row: 5, position: 'left', column: 0 },
-  { id: 'A24', row: 5, position: 'left', column: 1 },
-  { id: 'A25', row: 5, position: 'left', column: 2 },
+  { id: 'S26', row: 5, position: 'right', column: 0 },
+  { id: 'S27', row: 5, position: 'right', column: 1 },
 
-  { id: 'A26', row: 5, position: 'right', column: 0 },
-  { id: 'A27', row: 5, position: 'right', column: 1 },
+  { id: 'S28', row: 6, position: 'left', column: 0 },
+  { id: 'S29', row: 6, position: 'left', column: 1 },
+  { id: 'S30', row: 6, position: 'left', column: 2 },
 
-  { id: 'A28', row: 6, position: 'left', column: 0 },
-  { id: 'A29', row: 6, position: 'left', column: 1 },
-  { id: 'A30', row: 6, position: 'left', column: 2 },
+  { id: 'S31', row: 6, position: 'right', column: 0 },
+  { id: 'S32', row: 6, position: 'right', column: 1 },
 
-  { id: 'A31', row: 6, position: 'right', column: 0 },
-  { id: 'A32', row: 6, position: 'right', column: 1 },
+  { id: 'S33', row: 7, position: 'left', column: 0 },
+  { id: 'S34', row: 7, position: 'left', column: 1 },
+  { id: 'S35', row: 7, position: 'left', column: 2 },
 
-  { id: 'A33', row: 7, position: 'left', column: 0 },
-  { id: 'A34', row: 7, position: 'left', column: 1 },
-  { id: 'A35', row: 7, position: 'left', column: 2 },
+  { id: 'S36', row: 7, position: 'right', column: 0 },
+  { id: 'S37', row: 7, position: 'right', column: 1 },
 
-  { id: 'A36', row: 7, position: 'right', column: 0 },
-  { id: 'A37', row: 7, position: 'right', column: 1 },
+  { id: 'S38', row: 8, position: 'left', column: 0 },
+  { id: 'S39', row: 8, position: 'left', column: 1 },
+  { id: 'S40', row: 8, position: 'left', column: 2 },
 
-  { id: 'A38', row: 8, position: 'left', column: 0 },
-  { id: 'A39', row: 8, position: 'left', column: 1 },
-  { id: 'A40', row: 8, position: 'left', column: 2 },
+  { id: 'S41', row: 8, position: 'right', column: 0 },
+  { id: 'S42', row: 8, position: 'right', column: 1 },
 
-  { id: 'A41', row: 8, position: 'right', column: 0 },
-  { id: 'A42', row: 8, position: 'right', column: 1 },
+  { id: 'S43', row: 9, position: 'left', column: 0 },
+  { id: 'S44', row: 9, position: 'left', column: 1 },
+  { id: 'S45', row: 9, position: 'left', column: 2 },
 
-  { id: 'A43', row: 9, position: 'left', column: 0 },
-  { id: 'A44', row: 9, position: 'left', column: 1 },
-  { id: 'A45', row: 9, position: 'left', column: 2 },
+  { id: 'S46', row: 9, position: 'right', column: 0 },
+  { id: 'S47', row: 9, position: 'right', column: 1 },
 
-  { id: 'A46', row: 9, position: 'right', column: 0 },
-  { id: 'A47', row: 9, position: 'right', column: 1 },
+  { id: 'S48', row: 10, position: 'left', column: 0 },
+  { id: 'S49', row: 10, position: 'left', column: 1 },
+  { id: 'S50', row: 10, position: 'left', column: 2 },
 
-  { id: 'A48', row: 10, position: 'left', column: 0 },
-  { id: 'A49', row: 10, position: 'left', column: 1 },
-  { id: 'A50', row: 10, position: 'left', column: 2 },
+  { id: 'S51', row: 10, position: 'right', column: 0 },
+  { id: 'S52', row: 10, position: 'right', column: 1 },
 
-  { id: 'A51', row: 10, position: 'right', column: 0 },
-  { id: 'A52', row: 10, position: 'right', column: 1 },
+  { id: 'S53', row: 11, position: 'left', column: 0 },
+  { id: 'S54', row: 11, position: 'left', column: 1 },
+  { id: 'S55', row: 11, position: 'left', column: 2 },
 
-  { id: 'A53', row: 11, position: 'left', column: 0 },
-  { id: 'A54', row: 11, position: 'left', column: 1 },
-  { id: 'A55', row: 11, position: 'left', column: 2 },
+  { id: 'S56', row: 11, position: 'right', column: 0 },
+  { id: 'S57', row: 11, position: 'right', column: 1 },
 
-  { id: 'A56', row: 11, position: 'right', column: 0 },
-  { id: 'A57', row: 11, position: 'right', column: 1 },
+  { id: 'S58', row: 12, position: 'left', column: 0 },
+  { id: 'S59', row: 12, position: 'left', column: 1 },
+  { id: 'S60', row: 12, position: 'left', column: 2 },
 
-  { id: 'A58', row: 12, position: 'left', column: 0 },
-  { id: 'A59', row: 12, position: 'left', column: 1 },
-  { id: 'A60', row: 12, position: 'left', column: 2 },
+  { id: 'S61', row: 12, position: 'right', column: 0 },
+  { id: 'S62', row: 12, position: 'right', column: 1 },
 
-  { id: 'A61', row: 12, position: 'right', column: 0 },
-  { id: 'A62', row: 12, position: 'right', column: 1 },
+  { id: 'S63', row: 13, position: 'left', column: 0 },
+  { id: 'S64', row: 13, position: 'left', column: 1 },
+  { id: 'S65', row: 13, position: 'left', column: 2 },
 
-  { id: 'A63', row: 13, position: 'left', column: 0 },
-  { id: 'A64', row: 13, position: 'left', column: 1 },
-  { id: 'A65', row: 13, position: 'left', column: 2 },
+  { id: 'S66', row: 13, position: 'right', column: 0 },
+  { id: 'S67', row: 13, position: 'right', column: 1 },
 
-  { id: 'A66', row: 13, position: 'right', column: 0 },
-  { id: 'A67', row: 13, position: 'right', column: 1 },
-
-  // ----------------------------------------------------------
   // REAR BENCH
-  // ----------------------------------------------------------
-
-  { id: 'A68', row: 14, position: 'rear', column: 0 },
-  { id: 'A69', row: 14, position: 'rear', column: 1 },
-  { id: 'A70', row: 14, position: 'rear', column: 2 },
+  { id: 'S68', row: 14, position: 'rear', column: 0 },
+  { id: 'S69', row: 14, position: 'rear', column: 1 },
+  { id: 'S70', row: 14, position: 'rear', column: 2 },
 ];
 
 // ============================================================
@@ -699,7 +701,7 @@ export const TRIPS: TransportTrip[] = [
     duration: '6h 30m',
     price: 8000,
     date: '2026-09-18',
-    occupiedSeats: ['A6', 'A11', 'A24', 'A37', 'A52'],
+    occupiedSeats: ['S6', 'S11', 'S24', 'S37', 'S52'],
   },
 
   {
@@ -713,7 +715,7 @@ export const TRIPS: TransportTrip[] = [
     duration: '6h 30m',
     price: 8000,
     date: '2026-09-18',
-    occupiedSeats: ['A3', 'A15', 'A28', 'A41'],
+  occupiedSeats: ['S3', 'S15', 'S28', 'S41'],
   },
 
   {
@@ -727,7 +729,7 @@ export const TRIPS: TransportTrip[] = [
     duration: '6h 30m',
     price: 8500,
     date: '2026-09-18',
-    occupiedSeats: ['A2', 'A10', 'A31', 'A55', 'A69'],
+  occupiedSeats: ['S2', 'S10', 'S31', 'S55', 'S69'],
   },
 ];
 

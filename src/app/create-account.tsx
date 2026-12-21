@@ -26,10 +26,13 @@ export default function CreateAccountScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+const [showPassword, setShowPassword] = useState(false);
+const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
 
   const handleCreateAccount = async () => {
-    Alert.alert('TEST', 'Create Account button is working!');
+  
     if (
       !fullName.trim() ||
       !phone.trim() ||
@@ -73,20 +76,27 @@ export default function CreateAccountScreen() {
       const user = userCredential.user;
 
       // 2. Create the GodSpeed Mobility user profile
-      await setDoc(doc(db, 'users', user.uid), {
-        uid: user.uid,
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        email: email.trim().toLowerCase(),
+    await setDoc(doc(db, 'users', user.uid), {
+  uid: user.uid,
+  fullName: fullName.trim(),
+  phone: phone.trim(),
+  email: email.trim().toLowerCase(),
 
-        // This account is created through the passenger app.
-        role: 'passenger',
+  // Passenger account
+  role: 'passenger',
 
-        // Useful for the future Mobility platform.
-        accountStatus: 'active',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+  // Account status
+  accountStatus: 'active',
+  status: 'active',
+
+  // Identity verification
+  verificationStatus: 'pending',
+  identityVerified: false,
+
+  // Timestamps
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+});
 
       // 3. Continue to verification
       router.replace('/verification');
@@ -227,34 +237,48 @@ export default function CreateAccountScreen() {
             </View>
 
             <View style={styles.field}>
-              <Text style={styles.label}>
-                PASSWORD
-              </Text>
+  <Text style={styles.label}>PASSWORD</Text>
 
-              <TextInput
-                value={password}
-                onChangeText={setPassword}
-                placeholder="Create a password"
-                placeholderTextColor="#8797A8"
-                style={styles.input}
-                secureTextEntry
-              />
-            </View>
+  <View style={styles.passwordContainer}>
+    <TextInput
+      value={password}
+      onChangeText={setPassword}
+      placeholder="Create a password"
+      placeholderTextColor="#8797A8"
+      style={styles.passwordInput}
+      secureTextEntry={!showPassword}
+      autoCapitalize="none"
+    />
 
-            <View style={styles.field}>
-              <Text style={styles.label}>
-                CONFIRM PASSWORD
-              </Text>
+    <Pressable onPress={() => setShowPassword(!showPassword)}>
+      <Text style={styles.showPasswordText}>
+        {showPassword ? 'HIDE' : 'SHOW'}
+      </Text>
+    </Pressable>
+  </View>
+</View>
 
-              <TextInput
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                placeholder="Repeat your password"
-                placeholderTextColor="#8797A8"
-                style={styles.input}
-                secureTextEntry
-              />
-            </View>
+          <View style={styles.field}>
+  <Text style={styles.label}>CONFIRM PASSWORD</Text>
+
+  <View style={styles.passwordContainer}>
+    <TextInput
+      value={confirmPassword}
+      onChangeText={setConfirmPassword}
+      placeholder="Repeat your password"
+      placeholderTextColor="#8797A8"
+      style={styles.passwordInput}
+      secureTextEntry={!showConfirmPassword}
+      autoCapitalize="none"
+    />
+
+    <Pressable onPress={() => setShowConfirmPassword(!showConfirmPassword)}>
+      <Text style={styles.showPasswordText}>
+        {showConfirmPassword ? 'HIDE' : 'SHOW'}
+      </Text>
+    </Pressable>
+  </View>
+</View>
 
           </View>
 
@@ -488,4 +512,28 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     marginTop: 5,
   },
+  passwordContainer: {
+  height: 54,
+  borderRadius: 15,
+  backgroundColor: '#FFFFFF',
+  borderWidth: 1,
+  borderColor: '#E1E7EE',
+  paddingHorizontal: 15,
+  flexDirection: 'row',
+  alignItems: 'center',
+},
+
+passwordInput: {
+  flex: 1,
+  height: '100%',
+  color: '#172B4D',
+  fontSize: 14,
+},
+
+showPasswordText: {
+  color: '#1976D2',
+  fontSize: 10,
+  fontWeight: '900',
+  paddingLeft: 12,
+},
 });
