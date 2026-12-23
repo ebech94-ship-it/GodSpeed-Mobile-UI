@@ -2,7 +2,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
+    Alert,
     Pressable,
+
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -182,25 +184,40 @@ export default function PassengerScreen() {
               !canContinue && styles.continueDisabled,
             ]}
             onPress={() => {
-              router.push({
-                pathname: '/payment',
-                params: {
-                tripId: tripId || '',
-                operatorId: operatorId || '',
-                  from: from || 'Kumba',
-                  to: to || 'Yaoundé',
-                  date: date || '',
-                  passengers: passengerCount.toString(),
-                  departure: departure || '06:30',
-                  arrival: arrival || '13:00',
-                  price: price || '8000',
-                  seats: seats || '',
-                  total: total || '0',
-                  fullName,
-                  phone,
-                },
-              });
-            }}
+  Alert.alert(
+    'GodSpeed Mobility — Demo Mode',
+    'Thank you for choosing GodSpeed Mobility!\n\nPlease note that this application is currently operating in demonstration mode. Real payment services are not yet connected, and no real money will be charged.\n\nContinuing will allow you to complete a demonstration booking.',
+    [
+      {
+        text: 'Cancel',
+        style: 'cancel',
+      },
+      {
+        text: 'OK, Continue',
+        onPress: () => {
+          router.push({
+            pathname: '/payment',
+            params: {
+              tripId: tripId || '',
+              operatorId: operatorId || '',
+              from: from || 'Kumba',
+              to: to || 'Yaoundé',
+              date: date || '',
+              passengers: passengerCount.toString(),
+              departure: departure || '06:30',
+              arrival: arrival || '13:00',
+              price: price || '8000',
+              seats: seats || '',
+              total: total || '0',
+              fullName,
+              phone,
+            },
+          });
+        },
+      },
+    ]
+  );
+}}
           >
             <Text style={styles.continueText}>
               CONTINUE TO PAYMENT
