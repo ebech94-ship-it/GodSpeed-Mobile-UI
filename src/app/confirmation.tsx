@@ -81,7 +81,7 @@ export default function ConfirmationScreen() {
         const reference = `GST-${Date.now()}`;
 
         const bookingData = {
-          passengerId: user.uid,
+          passengerId: user?.uid,
           passengerName:
             fullName || profile?.fullName || 'Passenger',
           passengerPhone:
@@ -109,8 +109,9 @@ export default function ConfirmationScreen() {
           paymentMethod:
             paymentMethod || 'card',
 
-          paymentStatus: 'paid',
-          bookingStatus: 'confirmed',
+       paymentStatus: 'demo',
+bookingStatus: 'confirmed',
+paymentMode: 'demo',
 
           bookingReference: reference,
 
@@ -118,25 +119,29 @@ export default function ConfirmationScreen() {
           updatedAt: serverTimestamp(),
         };
 
-        const bookingRef = await addDoc(
-          collection(db, 'bookings'),
-          bookingData
-        );
+       console.log('1. SAVING BOOKING');
 
-        await addDoc(collection(db, 'payments'), {
-          bookingId: bookingRef.id,
-          passengerId: user.uid,
-          operatorId: operatorId || '',
-          tripId: tripId || '',
+const bookingRef = await addDoc(
+  collection(db, 'bookings'),
+  bookingData
+);
 
-          amount: totalAmount,
+console.log('2. BOOKING SAVED:', bookingRef.id);
+console.log('3. SAVING DEMO PAYMENT');
 
-          method: paymentMethod || 'card',
-          status: 'paid',
+await addDoc(collection(db, 'payments'), {
+  bookingId: bookingRef.id,
+  passengerId: user?.uid,
+  operatorId: operatorId || '',
+  tripId: tripId || '',
+  amount: totalAmount,
+  method: paymentMethod || 'card',
+  status: 'demo',
+  paymentMode: 'demo',
+  createdAt: serverTimestamp(),
+});
 
-          createdAt: serverTimestamp(),
-        });
-
+console.log('4. PAYMENT SAVED');
         setBookingReference(reference);
       } catch (error) {
         console.error(

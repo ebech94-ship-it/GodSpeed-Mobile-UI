@@ -427,28 +427,28 @@ export default function PaymentScreen() {
           )}
 
           {/* PAY BUTTON */}
-          <Pressable
-            style={[
-              styles.payButton,
-              !canPay && styles.payButtonDisabled,
-            ]}
-            onPress={handlePayment}
-            disabled={!canPay}
-          >
-            <Text style={styles.payButtonText}>
-              PAY {totalAmount.toLocaleString()} FCFA
-            </Text>
-
-            <Text style={styles.payArrow}>→</Text>
-          </Pressable>
-
-          <Text style={styles.mockNotice}>
-            Demo payment for development. No real money
-            will be charged.
-          </Text>
-
-          <View style={styles.bottomSpace} />
+          
         </ScrollView>
+        {/* FIXED BOTTOM PAYMENT BAR */}
+<View style={styles.paymentFooter}>
+  <Pressable
+    style={[
+      styles.payButton,
+      !canPay && styles.payButtonDisabled,
+    ]}
+    onPress={handlePayment}
+    disabled={!canPay}
+  >
+    <Text style={styles.payButtonText}>
+      CONTINUE TO PAY {totalAmount.toLocaleString()} FCFA
+    </Text>
+    <Text style={styles.payArrow}>→</Text>
+  </Pressable>
+
+  <Text style={styles.mockNotice}>
+    Demo payment. No real money will be charged.
+  </Text>
+</View>
       </View>
     </SafeAreaView>
   );
@@ -504,6 +504,7 @@ const styles = StyleSheet.create({
 
   content: {
     padding: 16,
+     paddingBottom: 24,
   },
 
   totalCard: {
@@ -803,6 +804,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 4,
   },
+  paymentFooter: {
+  backgroundColor: '#FFFFFF',
+  paddingHorizontal: 16,
+  paddingTop: 12,
+  paddingBottom: 12,
+  borderTopWidth: 1,
+  borderTopColor: '#E7EBF0',
+  elevation: 12,
+  shadowColor: '#000000',
+  shadowOffset: { width: 0, height: -3 },
+  shadowOpacity: 0.08,
+  shadowRadius: 6,
+},
 
   payButtonDisabled: {
     backgroundColor: '#B8C4D1',
