@@ -1,6 +1,21 @@
 
+import { useAuth } from '@/auth/AuthContext';
+import {
+  getOperator,
+  getVehicle,
+} from '@/data/transportData';
+import { db } from '@/firebase/config';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  collection,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -9,94 +24,104 @@ import {
   View,
 } from 'react-native';
 
-import {
-  getOperator,
-  getTrip,
-  getVehicle,
-} from '@/data/transportData';
-
 type TrackingType = 'bus' | 'parcel';
-
-type LiveStatus =
-  | 'boarding'
-  | 'on_route'
-  | 'completed'
-  | 'cancelled';
-
-type LiveTrackingData = {
-  currentLocation: string;
-  nextStop: string;
-  estimatedArrival: string;
-  status: LiveStatus;
-  latitude?: number;
-  longitude?: number;
-  updatedAt?: string;
-};
 
 export default function TrackingScreen() {
   const router = useRouter();
+  const { user } = useAuth();
 
-  const {
-    type,
-    tripId,
-    reference,
-  } = useLocalSearchParams<{
-    type?: TrackingType;
-    tripId?: string;
-    reference?: string;
-  }>();
+  const { type, tripId, reference } =
+    useLocalSearchParams<{
+      type?: string;
+      tripId?: string;
+      reference?: string;
+    }>();
 
-  const trackingType: TrackingType = type === 'parcel'
-    ? 'parcel'
-    : 'bus';
+  const isParcel = type === 'parcel';
 
-  const isParcel = trackingType === 'parcel';
+  const [bookings, setBookings] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedBookingId, setSelectedBookingId] = useState('');
+const [showMonitor, setShowMonitor] = useState(false);
+  
+  // Retrieve actual passenger bookings
+  useEffect(() => {
+    if (!user?.uid) {
+      setBookings([]);
+      setLoading(false);
+      return;
+    }
 
-  /*
-   * The trip is now identified by tripId.
-   *
-   * This is important because the trip already contains:
-   * trip.id
-   * trip.operatorId
-   * trip.vehicleId
-   */
-  const trip = tripId ? getTrip(tripId) : undefined;
+    setLoading(true);
 
-  const operator = trip
+    const bookingsQuery = query(
+      collection(db, 'bookings'),
+      where('passengerId', '==', user.uid)
+    );
+
+    const unsubscribe = onSnapshot(
+      bookingsQuery,
+      (snapshot) => {
+        const results = snapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
+
+        setBookings(results.reverse());
+        setLoading(false);
+      },
+      (error) => {
+        console.error('Tracking bookings error:', error);
+        setLoading(false);
+      }
+    );
+
+    return unsubscribe;
+  }, [user?.uid]);
+
+  // Select the requested journey or the latest booking
+  const trip =
+    bookings.find(
+      (item) =>
+        item.id === selectedBookingId ||
+        item.tripId === selectedBookingId
+    ) ||
+    bookings.find(
+      (item) =>
+        item.id === tripId ||
+        item.tripId === tripId
+    ) ||
+    bookings[0];
+
+  const operator = trip?.operatorId
     ? getOperator(trip.operatorId)
     : undefined;
 
-  const vehicle = trip
+  const vehicle = trip?.vehicleId
     ? getVehicle(trip.vehicleId)
     : undefined;
 
-  /*
-   * Temporary live-state placeholder.
-   *
-   * IMPORTANT:
-   * This is the single place where the real Firebase/live GPS
-   * data will eventually enter this screen.
-   *
-   * We are NOT pretending these coordinates are real GPS.
-   */
-  const live: LiveTrackingData | null = trip
-    ? {
-        currentLocation: 'Live location unavailable',
-        nextStop: 'Updating...',
-        estimatedArrival: trip.arrival,
-        status:
-          trip.status === 'boarding'
-            ? 'boarding'
-            : trip.status === 'completed'
-              ? 'completed'
-              : trip.status === 'cancelled'
-                ? 'cancelled'
-                : 'on_route',
-      }
-    : null;
+  const bookingStatus =
+    String(trip?.bookingStatus || trip?.status || '').toLowerCase();
 
-  const statusLabel = getStatusLabel(live?.status);
+  const isCompleted =
+    bookingStatus.includes('completed');
 
+  const isCancelled =
+    bookingStatus.includes('cancelled');
+
+  const statusLabel = isCancelled
+    ? 'Cancelled'
+    : isCompleted
+      ? 'Completed'
+      : 'Scheduled';
+
+  const handleSelectJourney = (booking: any) => {
+  setSelectedBookingId(booking.id);
+  setShowMonitor(true);
+};
+
+  
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
@@ -120,100 +145,220 @@ export default function TrackingScreen() {
             <View style={styles.headerSpacer} />
           </View>
 
-          {!trip ? (
-            <EmptyTracking
-              isParcel={isParcel}
-              onBack={() => router.back()}
-            />
+          {/* Loading */}
+          {loading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#1976D2" />
+              <Text style={styles.loadingText}>
+                Loading your journeys...
+              </Text>
+            </View>
+          ) : bookings.length === 0 ? (
+            /* No bookings */
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyBus}>
+                {isParcel ? '📦' : '🚌'}
+              </Text>
+
+              <Text style={styles.emptyTitle}>
+                No journeys available
+              </Text>
+
+              <Text style={styles.emptyText}>
+                Your booked journeys will appear here.
+                Book a trip first to access its tracking information.
+              </Text>
+
+              <Pressable
+                style={styles.emptyButton}
+                onPress={() => router.push('/')}
+              >
+                <Text style={styles.emptyButtonText}>
+                  FIND A TRIP
+                </Text>
+              </Pressable>
+            </View>
           ) : (
-            <>
-              {/* Identity */}
+            /* Booked journeys */
+            <View style={styles.selectorCard}>
+              <Text style={styles.sectionTitle}>
+                SELECT A JOURNEY
+              </Text>
+
+              <Text style={styles.selectorSubtitle}>
+                Select a booked journey to open its monitor.
+              </Text>
+
+              {bookings.map((booking) => (
+                <Pressable
+                  key={booking.id}
+                  style={styles.bookingOption}
+                  onPress={() => handleSelectJourney(booking)}
+                >
+                  <View style={styles.bookingOptionText}>
+                    <Text style={styles.bookingRoute}>
+                      {booking.from || 'Departure'}
+                      {' → '}
+                      {booking.to || 'Destination'}
+                    </Text>
+
+                    <Text style={styles.bookingReference}>
+                      {booking.bookingReference || booking.id}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.openMonitorText}>
+                    OPEN MONITOR →
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* JOURNEY MONITOR MODAL */}
+      <Modal
+        visible={showMonitor && !!trip}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowMonitor(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.monitorModal}>
+            {/* Modal header */}
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalTitle}>
+                  GODSPEED JOURNEY MONITOR
+                </Text>
+
+                <Text style={styles.modalSubtitle}>
+                  {trip?.from || 'Departure'} → {trip?.to || 'Destination'}
+                </Text>
+              </View>
+
+              <Pressable
+                style={styles.modalClose}
+                onPress={() => setShowMonitor(false)}
+              >
+                <Text style={styles.modalCloseText}>✕</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 30 }}
+            >
+              {/* Journey identity */}
               <View style={styles.statusCard}>
                 <View style={styles.statusTop}>
-                  <View style={styles.liveDot} />
+                  <View style={styles.statusDot} />
 
-                  <Text style={styles.liveText}>
-                    {live?.status === 'completed'
-                      ? 'COMPLETED'
-                      : 'LIVE'}
+                  <Text style={styles.statusTopText}>
+                    JOURNEY INFORMATION
                   </Text>
 
                   <Text style={styles.reference}>
-                    {reference ||
-                      (isParcel
-                        ? 'Parcel tracking'
-                        : 'Trip tracking')}
+                    {reference || trip?.bookingReference || 'BOOKING'}
                   </Text>
                 </View>
 
                 <Text style={styles.route}>
-                  {trip.from} → {trip.to}
+                  {trip?.from || 'Departure'}
+                  {' → '}
+                  {trip?.to || 'Destination'}
                 </Text>
 
                 <Text style={styles.operator}>
-                  {operator?.displayName || operator?.name || 'Operator'}
-                  {' · '}
-                  {vehicle?.name || 'Vehicle'}
+                  {operator?.displayName ||
+                    operator?.name ||
+                    trip?.operatorName ||
+                    'Operator details unavailable'}
                 </Text>
               </View>
 
-              {/* Live transport identity */}
+              {/* GPS connection notice */}
+              <View style={styles.gpsCard}>
+                <View style={styles.gpsHeader}>
+                  <Text style={styles.gpsIcon}>📍</Text>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.gpsTitle}>
+                      GPS NOT CONNECTED
+                    </Text>
+
+                    <Text style={styles.gpsSubtitle}>
+                      Live vehicle monitoring is not yet activated.
+                    </Text>
+                  </View>
+
+                  <View style={styles.gpsBadge}>
+                    <Text style={styles.gpsBadgeText}>DEMO</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.gpsNotice}>
+                  You can view your booked journey and travel
+                  information below. Live vehicle position and
+                  automatic tracking updates will be available
+                  when operator GPS systems are integrated.
+                </Text>
+              </View>
+
+              {/* Operator and vehicle */}
               <View style={styles.identityCard}>
                 <View style={styles.identityRow}>
                   <View style={styles.identityBlock}>
-                    <Text style={styles.identityLabel}>
-                      OPERATOR
-                    </Text>
+                    <Text style={styles.identityLabel}>OPERATOR</Text>
 
                     <Text style={styles.identityValue}>
                       {operator?.displayName ||
                         operator?.name ||
-                        '—'}
+                        trip?.operatorName ||
+                        'Not assigned'}
                     </Text>
                   </View>
 
                   <View style={styles.identityDivider} />
 
                   <View style={styles.identityBlock}>
-                    <Text style={styles.identityLabel}>
-                      VEHICLE
-                    </Text>
+                    <Text style={styles.identityLabel}>VEHICLE</Text>
 
                     <Text style={styles.identityValue}>
-                      {vehicle?.name || '—'}
+                      {vehicle?.name ||
+                        trip?.vehicleName ||
+                        'Not assigned'}
                     </Text>
                   </View>
                 </View>
 
                 <View style={styles.tripIdentity}>
-                  <Text style={styles.identityLabel}>
-                    TRIP ID
-                  </Text>
-
+                  <Text style={styles.identityLabel}>TRIP ID</Text>
                   <Text style={styles.tripId}>
-                    {trip.id}
+                    {trip?.tripId || trip?.id}
                   </Text>
                 </View>
 
-                {isParcel && (
-                  <View style={styles.tripIdentity}>
-                    <Text style={styles.identityLabel}>
-                      PARCEL REFERENCE
-                    </Text>
-
-                    <Text style={styles.tripId}>
-                      {reference || '—'}
-                    </Text>
-                  </View>
-                )}
+                <View style={styles.tripIdentity}>
+                  <Text style={styles.identityLabel}>BOOKING REFERENCE</Text>
+                  <Text style={styles.tripId}>
+                    {trip?.bookingReference || trip?.id}
+                  </Text>
+                </View>
               </View>
 
-              {/* Route / live map */}
+              {/* Route preview */}
               <View style={styles.mapCard}>
+                <View style={styles.mapHeader}>
+                  <Text style={styles.mapTitle}>JOURNEY ROUTE</Text>
+                  <Text style={styles.mapSubtitle}>Route preview</Text>
+                </View>
+
                 <View style={styles.mapGrid}>
-                  <View style={styles.mapLineOne} />
-                  <View style={styles.mapLineTwo} />
-                  <View style={styles.mapLineThree} />
+                  <View style={styles.mapRoadOne} />
+                  <View style={styles.mapRoadTwo} />
+                  <View style={styles.mapRoadThree} />
 
                   <View style={styles.routeLine}>
                     <View style={styles.startPoint} />
@@ -229,89 +374,115 @@ export default function TrackingScreen() {
 
                   <View style={styles.routeLabels}>
                     <Text style={styles.routeLabel}>
-                      {trip.from}
+                      {trip?.from || 'Departure'}
                     </Text>
 
                     <Text style={styles.routeLabel}>
-                      {trip.to}
+                      {trip?.to || 'Destination'}
                     </Text>
                   </View>
                 </View>
 
-                <View style={styles.locationBadge}>
-                  <View style={styles.locationDot} />
-
-                  <Text style={styles.locationText}>
-                    {live?.currentLocation ||
-                      'Waiting for live location'}
+                <View style={styles.mapFooter}>
+                  <Text style={styles.mapFooterText}>
+                    Demonstration route · Not live GPS
                   </Text>
                 </View>
               </View>
 
-              {/* Live status */}
+              {/* Journey information */}
               <View style={styles.infoCard}>
                 <View style={styles.infoBlock}>
-                  <Text style={styles.infoLabel}>
-                    CURRENT LOCATION
-                  </Text>
+                  <Text style={styles.infoLabel}>DEPARTURE</Text>
 
                   <Text style={styles.infoValue}>
-                    {live?.currentLocation || '—'}
+                    {trip?.departure || 'Not specified'}
+                  </Text>
+
+                  <Text style={styles.infoSmall}>
+                    {trip?.date || 'Date unavailable'}
                   </Text>
                 </View>
 
                 <View style={styles.verticalDivider} />
 
                 <View style={styles.infoBlock}>
-                  <Text style={styles.infoLabel}>
-                    NEXT STOP
-                  </Text>
+                  <Text style={styles.infoLabel}>ARRIVAL</Text>
 
                   <Text style={styles.infoValue}>
-                    {live?.nextStop || '—'}
+                    {trip?.arrival || 'Not specified'}
+                  </Text>
+
+                  <Text style={styles.infoSmall}>Expected time</Text>
+                </View>
+              </View>
+
+              {/* Booking details */}
+              <View style={styles.detailsCard}>
+                <Text style={styles.sectionTitle}>BOOKING DETAILS</Text>
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Passenger</Text>
+                  <Text style={styles.detailValue}>
+                    {trip?.passengerName || 'Not specified'}
+                  </Text>
+                </View>
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Passengers</Text>
+                  <Text style={styles.detailValue}>
+                    {trip?.passengers || 1}
+                  </Text>
+                </View>
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Seat(s)</Text>
+                  <Text style={styles.detailValue}>
+                    {Array.isArray(trip?.seats)
+                      ? trip.seats.join(', ')
+                      : trip?.seats || 'Not assigned'}
+                  </Text>
+                </View>
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Booking status</Text>
+                  <Text style={styles.detailValue}>{statusLabel}</Text>
+                </View>
+
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Payment</Text>
+                  <Text style={styles.detailValue}>
+                    {trip?.paymentMode === 'demo'
+                      ? 'Demonstration payment'
+                      : trip?.paymentStatus || 'Not specified'}
+                  </Text>
+                </View>
+
+                <View style={styles.amountRow}>
+                  <Text style={styles.amountLabel}>Booking amount</Text>
+                  <Text style={styles.amountValue}>
+                    {Number(trip?.totalAmount || 0).toLocaleString()} FCFA
                   </Text>
                 </View>
               </View>
 
-              {/* ETA */}
-              <View style={styles.etaCard}>
-                <View>
-                  <Text style={styles.etaLabel}>
-                    ESTIMATED ARRIVAL
-                  </Text>
-
-                  <Text style={styles.etaValue}>
-                    {live?.estimatedArrival || trip.arrival}
-                  </Text>
-                </View>
-
-                <View style={styles.arrivingPill}>
-                  <Text style={styles.arrivingText}>
-                    {statusLabel}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Journey */}
+              {/* Journey timeline */}
               <View style={styles.journeyCard}>
-                <Text style={styles.sectionTitle}>
-                  Journey
-                </Text>
+                <Text style={styles.sectionTitle}>JOURNEY PROGRESS</Text>
 
                 <View style={styles.journeyRow}>
                   <View style={styles.journeyPoint}>
                     <View style={styles.journeyDot} />
-
                     <View style={styles.journeyLine} />
                   </View>
 
                   <View style={styles.journeyContent}>
                     <Text style={styles.journeyCity}>
-                      {trip.from}
+                      {trip?.from || 'Departure'}
                     </Text>
 
                     <Text style={styles.journeyTime}>
-                      Departure {trip.departure}
+                      Departure: {trip?.departure || 'Not specified'}
                     </Text>
                   </View>
                 </View>
@@ -323,86 +494,91 @@ export default function TrackingScreen() {
 
                   <View style={styles.journeyContent}>
                     <Text style={styles.journeyCity}>
-                      {trip.to}
+                      {trip?.to || 'Destination'}
                     </Text>
 
                     <Text style={styles.journeyTime}>
-                      Arrival {trip.arrival}
+                      Arrival: {trip?.arrival || 'Not specified'}
                     </Text>
                   </View>
                 </View>
+
+                <Text style={styles.timelineNotice}>
+                  Journey progress updates will be activated
+                  when live operator tracking is connected.
+                </Text>
+              </View>
+
+              {/* Smart tracking features */}
+              <View style={styles.smartTrackingCard}>
+                <Text style={styles.smartTrackingTitle}>
+                  GODSPEED SMART TRACKING
+                </Text>
+
+                <Text style={styles.smartTrackingSubtitle}>
+                  Upcoming passenger tracking capabilities
+                </Text>
+
+                {[
+                  {
+                    icon: '📍',
+                    title: 'Vehicle Location',
+                    description:
+                      'View the vehicle position and movement along its route.',
+                  },
+                  {
+                    icon: '🚦',
+                    title: 'Speed Monitoring',
+                    description:
+                      'Monitor vehicle speed during the journey.',
+                  },
+                  {
+                    icon: '🗺️',
+                    title: 'Route & Journey Progress',
+                    description:
+                      'Follow the route, upcoming stops and journey progress.',
+                  },
+                  {
+                    icon: '⏱️',
+                    title: 'Estimated Arrival',
+                    description:
+                      'Receive arrival estimates based on live journey data.',
+                  },
+                ].map((feature, index) => (
+                  <View key={index} style={styles.trackingFeature}>
+                    <Text style={styles.trackingIcon}>{feature.icon}</Text>
+
+                    <View style={styles.trackingFeatureText}>
+                      <Text style={styles.trackingFeatureTitle}>
+                        {feature.title}
+                      </Text>
+
+                      <Text style={styles.trackingFeatureDescription}>
+                        {feature.description}
+                      </Text>
+                    </View>
+
+                    <Text style={styles.trackingComing}>PLANNED</Text>
+                  </View>
+                ))}
+
+                <Text style={styles.trackingNotice}>
+                  Live GPS and vehicle monitoring will be activated
+                  when operator tracking systems are connected.
+                </Text>
               </View>
 
               <Text style={styles.updated}>
-                Live location will update automatically when the
-                vehicle's GPS feed is connected.
+                Your booking information is retrieved from
+                your passenger account.
               </Text>
-            </>
-          )}
+            </ScrollView>
+          </View>
         </View>
-      </ScrollView>
+      </Modal>
     </SafeAreaView>
   );
-}
 
-function getStatusLabel(
-  status?: LiveStatus
-) {
-  switch (status) {
-    case 'boarding':
-      return 'Boarding';
-
-    case 'completed':
-      return 'Completed';
-
-    case 'cancelled':
-      return 'Cancelled';
-
-    case 'on_route':
-      return 'On route';
-
-    default:
-      return 'Waiting';
-  }
-}
-
-function EmptyTracking({
-  isParcel,
-  onBack,
-}: {
-  isParcel: boolean;
-  onBack: () => void;
-}) {
-  return (
-    <View style={styles.emptyContainer}>
-      <View style={styles.emptyIcon}>
-        <Text style={styles.emptyBus}>
-          {isParcel ? '📦' : '🚌'}
-        </Text>
-      </View>
-
-      <Text style={styles.emptyTitle}>
-        {isParcel
-          ? 'Parcel not found'
-          : 'Trip not found'}
-      </Text>
-
-      <Text style={styles.emptyText}>
-        {isParcel
-          ? 'We could not find the trip attached to this parcel.'
-          : 'We could not find the trip attached to this tracking request.'}
-      </Text>
-
-      <Pressable
-        style={styles.emptyButton}
-        onPress={onBack}
-      >
-        <Text style={styles.emptyButtonText}>
-          Go Back
-        </Text>
-      </Pressable>
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -412,7 +588,7 @@ const styles = StyleSheet.create({
   },
 
   scrollContent: {
-    paddingBottom: 30,
+    paddingBottom: 35,
   },
 
   container: {
@@ -455,11 +631,134 @@ const styles = StyleSheet.create({
     width: 42,
   },
 
+  loadingContainer: {
+    paddingTop: 100,
+    alignItems: 'center',
+  },
+
+  loadingText: {
+    marginTop: 12,
+    fontSize: 12,
+    color: '#647386',
+  },
+
+  emptyContainer: {
+    alignItems: 'center',
+    paddingHorizontal: 25,
+    paddingTop: 90,
+  },
+
+  emptyBus: {
+    fontSize: 45,
+    marginBottom: 15,
+  },
+
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#0B1F3A',
+  },
+
+  emptyText: {
+    textAlign: 'center',
+    marginTop: 8,
+    color: '#8491A2',
+    fontSize: 12,
+    lineHeight: 19,
+  },
+
+  emptyButton: {
+    marginTop: 22,
+    backgroundColor: '#0B1F3A',
+    borderRadius: 14,
+    paddingHorizontal: 25,
+    paddingVertical: 14,
+  },
+
+  emptyButtonText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+
+  selectorCard: {
+    marginTop: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E7EBF0',
+    padding: 16,
+  },
+
+  selectorSubtitle: {
+    fontSize: 10,
+    color: '#8491A2',
+    marginTop: 4,
+    marginBottom: 10,
+  },
+
+  bookingOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E7EBF0',
+    borderRadius: 12,
+    marginTop: 8,
+  },
+
+  bookingSelected: {
+    borderColor: '#1976D2',
+    backgroundColor: '#F1F7FD',
+  },
+
+  bookingOptionText: {
+    flex: 1,
+  },
+
+  bookingRoute: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#182B43',
+  },
+
+  bookingReference: {
+    fontSize: 9,
+    color: '#8491A2',
+    marginTop: 4,
+  },
+  openMonitorText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#1976D2',
+    marginLeft: 8,
+  },
+  selectionCircle: {
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#AAB5C2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  selectionCircleActive: {
+    borderColor: '#1976D2',
+  },
+
+  selectionInner: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#1976D2',
+  },
+
   statusCard: {
     backgroundColor: '#0B1F3A',
     borderRadius: 22,
     padding: 20,
-    marginTop: 10,
+    marginTop: 12,
   },
 
   statusTop: {
@@ -467,19 +766,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 
-  liveDot: {
+  statusDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#FFFFFF',
-    marginRight: 6,
+    backgroundColor: '#F5B942',
+    marginRight: 7,
   },
 
-  liveText: {
+  statusTopText: {
     color: '#FFFFFF',
     fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.7,
   },
 
   reference: {
@@ -487,21 +786,72 @@ const styles = StyleSheet.create({
     color: '#AEBACC',
     fontSize: 9,
     fontWeight: '700',
-    maxWidth: 150,
+    maxWidth: 130,
   },
 
   route: {
-    marginTop: 15,
+    marginTop: 16,
     color: '#FFFFFF',
     fontSize: 21,
     fontWeight: '900',
   },
 
   operator: {
-    marginTop: 6,
+    marginTop: 7,
     color: '#AEBACC',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
+  },
+
+  gpsCard: {
+    marginTop: 14,
+    backgroundColor: '#FFF8E9',
+    borderRadius: 18,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: '#F0D9A8',
+  },
+
+  gpsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  gpsIcon: {
+    fontSize: 25,
+    marginRight: 10,
+  },
+
+  gpsTitle: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#79500B',
+  },
+
+  gpsSubtitle: {
+    fontSize: 10,
+    color: '#806B43',
+    marginTop: 4,
+  },
+
+  gpsBadge: {
+    backgroundColor: '#F0E0BD',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 7,
+  },
+
+  gpsBadgeText: {
+    color: '#79500B',
+    fontSize: 8,
+    fontWeight: '900',
+  },
+
+  gpsNotice: {
+    marginTop: 12,
+    fontSize: 10,
+    lineHeight: 16,
+    color: '#725C37',
   },
 
   identityCard: {
@@ -530,7 +880,7 @@ const styles = StyleSheet.create({
   },
 
   identityLabel: {
-    fontSize: 8,
+    fontSize: 9,
     color: '#8B97A6',
     fontWeight: '900',
     letterSpacing: 0.6,
@@ -558,45 +908,60 @@ const styles = StyleSheet.create({
   },
 
   mapCard: {
-    height: 245,
-    backgroundColor: '#E8EDF2',
-    borderRadius: 24,
     marginTop: 14,
+    backgroundColor: '#E8EDF2',
+    borderRadius: 22,
     overflow: 'hidden',
-    position: 'relative',
+  },
+
+  mapHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 15,
+  },
+
+  mapTitle: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#0B1F3A',
+  },
+
+  mapSubtitle: {
+    fontSize: 9,
+    color: '#647386',
+    marginTop: 3,
   },
 
   mapGrid: {
-    flex: 1,
+    height: 190,
     position: 'relative',
   },
 
-  mapLineOne: {
+  mapRoadOne: {
     position: 'absolute',
     width: '140%',
     height: 1,
     backgroundColor: '#D2D9E0',
-    top: 55,
+    top: 45,
     left: -40,
     transform: [{ rotate: '18deg' }],
   },
 
-  mapLineTwo: {
+  mapRoadTwo: {
     position: 'absolute',
     width: '140%',
     height: 1,
     backgroundColor: '#D2D9E0',
-    top: 135,
+    top: 110,
     left: -40,
     transform: [{ rotate: '-14deg' }],
   },
 
-  mapLineThree: {
+  mapRoadThree: {
     position: 'absolute',
     width: '120%',
     height: 1,
     backgroundColor: '#D2D9E0',
-    top: 190,
+    top: 160,
     left: -20,
     transform: [{ rotate: '8deg' }],
   },
@@ -605,7 +970,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 35,
     right: 35,
-    top: 112,
+    top: 82,
     height: 4,
     backgroundColor: '#0B1F3A',
     borderRadius: 3,
@@ -624,17 +989,16 @@ const styles = StyleSheet.create({
   },
 
   busPoint: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 45,
+    height: 45,
+    borderRadius: 23,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -2,
   },
 
   busIcon: {
-    fontSize: 23,
+    fontSize: 22,
   },
 
   endPoint: {
@@ -650,41 +1014,27 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 28,
     right: 28,
-    top: 142,
+    top: 113,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
 
   routeLabel: {
-    fontSize: 9,
+    fontSize: 10,
     color: '#516176',
     fontWeight: '900',
   },
 
-  locationBadge: {
-    position: 'absolute',
-    bottom: 14,
-    left: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    flexDirection: 'row',
+  mapFooter: {
+    backgroundColor: '#DDE5EC',
+    padding: 10,
     alignItems: 'center',
   },
 
-  locationDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: '#0B1F3A',
-    marginRight: 7,
-  },
-
-  locationText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#182B43',
+  mapFooterText: {
+    fontSize: 9,
+    color: '#516176',
+    fontWeight: '800',
   },
 
   infoCard: {
@@ -693,78 +1043,44 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#E7EBF0',
-    minHeight: 82,
+    minHeight: 105,
     flexDirection: 'row',
     alignItems: 'center',
   },
 
   infoBlock: {
     flex: 1,
-    paddingHorizontal: 17,
+    paddingHorizontal: 15,
+    paddingVertical: 16,
   },
 
   infoLabel: {
-    fontSize: 8,
+    fontSize: 9,
     color: '#8B97A6',
     fontWeight: '900',
-    letterSpacing: 0.6,
   },
 
   infoValue: {
-    marginTop: 5,
-    fontSize: 14,
-    color: '#182B43',
-    fontWeight: '900',
-  },
-
-  verticalDivider: {
-    width: 1,
-    height: 40,
-    backgroundColor: '#E8ECF0',
-  },
-
-  etaCard: {
-    marginTop: 12,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#E7EBF0',
-    paddingHorizontal: 17,
-    paddingVertical: 15,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  etaLabel: {
-    fontSize: 8,
-    color: '#8B97A6',
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-
-  etaValue: {
-    marginTop: 3,
-    fontSize: 20,
+    marginTop: 6,
+    fontSize: 18,
     color: '#0B1F3A',
     fontWeight: '900',
   },
 
-  arrivingPill: {
-    marginLeft: 'auto',
-    backgroundColor: '#EEF2F6',
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-  },
-
-  arrivingText: {
+  infoSmall: {
     fontSize: 9,
-    color: '#516176',
-    fontWeight: '900',
+    color: '#8491A2',
+    marginTop: 4,
   },
 
-  journeyCard: {
-    marginTop: 12,
+  verticalDivider: {
+    width: 1,
+    height: 55,
+    backgroundColor: '#E8ECF0',
+  },
+
+  detailsCard: {
+    marginTop: 14,
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
@@ -773,15 +1089,65 @@ const styles = StyleSheet.create({
   },
 
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#0B1F3A',
     fontWeight: '900',
-    marginBottom: 15,
+    letterSpacing: 0.5,
+  },
+
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF1F4',
+  },
+
+  detailLabel: {
+    fontSize: 11,
+    color: '#8491A2',
+  },
+
+  detailValue: {
+    fontSize: 11,
+    color: '#182B43',
+    fontWeight: '800',
+    maxWidth: '60%',
+    textAlign: 'right',
+  },
+
+  amountRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 15,
+  },
+
+  amountLabel: {
+    fontSize: 11,
+    color: '#516176',
+    fontWeight: '800',
+  },
+
+  amountValue: {
+    fontSize: 16,
+    color: '#0B1F3A',
+    fontWeight: '900',
+  },
+
+  journeyCard: {
+    marginTop: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E7EBF0',
+    padding: 17,
   },
 
   journeyRow: {
     flexDirection: 'row',
-    minHeight: 48,
+    minHeight: 55,
   },
 
   journeyPoint: {
@@ -810,12 +1176,12 @@ const styles = StyleSheet.create({
     width: 1,
     backgroundColor: '#D7DEE6',
     marginTop: 4,
-    marginBottom: -4,
   },
 
   journeyContent: {
     marginLeft: 10,
     paddingBottom: 12,
+    flex: 1,
   },
 
   journeyCity: {
@@ -825,10 +1191,93 @@ const styles = StyleSheet.create({
   },
 
   journeyTime: {
-    marginTop: 3,
+    marginTop: 4,
+    fontSize: 10,
+    color: '#8491A2',
+  },
+
+  timelineNotice: {
+    marginTop: 8,
+    fontSize: 10,
+    lineHeight: 16,
+    color: '#647386',
+    backgroundColor: '#F5F7FA',
+    padding: 11,
+    borderRadius: 10,
+  },
+
+  smartTrackingCard: {
+    marginTop: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E7EBF0',
+    padding: 16,
+  },
+
+  smartTrackingTitle: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#0B1F3A',
+    letterSpacing: 0.7,
+  },
+
+  smartTrackingSubtitle: {
+    fontSize: 10,
+    color: '#8491A2',
+    marginTop: 5,
+    marginBottom: 12,
+  },
+
+  trackingFeature: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#EEF1F4',
+  },
+
+  trackingIcon: {
+    fontSize: 21,
+    width: 35,
+  },
+
+  trackingFeatureText: {
+    flex: 1,
+    paddingRight: 5,
+  },
+
+  trackingFeatureTitle: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#182B43',
+  },
+
+  trackingFeatureDescription: {
     fontSize: 9,
     color: '#8491A2',
-    fontWeight: '700',
+    marginTop: 3,
+    lineHeight: 14,
+  },
+
+  trackingComing: {
+    fontSize: 7,
+    fontWeight: '900',
+    color: '#64748B',
+    backgroundColor: '#EEF2F6',
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+
+  trackingNotice: {
+    marginTop: 10,
+    fontSize: 9,
+    lineHeight: 15,
+    color: '#64748B',
+    backgroundColor: '#F5F7FA',
+    padding: 10,
+    borderRadius: 10,
   },
 
   updated: {
@@ -838,55 +1287,56 @@ const styles = StyleSheet.create({
     fontSize: 9,
     lineHeight: 14,
   },
-
-  emptyContainer: {
+    modalOverlay: {
     flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'flex-end',
+  },
+
+  monitorModal: {
+    backgroundColor: '#F5F7FA',
+    height: '94%',
+    borderTopLeftRadius: 25,
+    borderTopRightRadius: 25,
+    paddingHorizontal: 18,
+    paddingTop: 15,
+    overflow: 'hidden',
+  },
+
+  modalHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 30,
-    paddingTop: 100,
+    justifyContent: 'space-between',
+    paddingBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E1E6EC',
+    marginBottom: 14,
   },
 
-  emptyIcon: {
-    width: 78,
-    height: 78,
-    borderRadius: 25,
-    backgroundColor: '#E9EEF4',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 17,
-  },
-
-  emptyBus: {
-    fontSize: 35,
-  },
-
-  emptyTitle: {
-    fontSize: 20,
+  modalTitle: {
+    fontSize: 13,
     fontWeight: '900',
     color: '#0B1F3A',
   },
 
-  emptyText: {
-    textAlign: 'center',
-    marginTop: 8,
-    color: '#8491A2',
+  modalSubtitle: {
     fontSize: 11,
-    lineHeight: 17,
+    color: '#647386',
+    marginTop: 4,
   },
 
-  emptyButton: {
-    marginTop: 20,
-    backgroundColor: '#0B1F3A',
-    borderRadius: 14,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
+  modalClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E8EDF2',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
-  emptyButtonText: {
-    color: '#FFFFFF',
-    fontSize: 11,
+  modalCloseText: {
+    fontSize: 17,
     fontWeight: '900',
+    color: '#0B1F3A',
   },
 });
-
