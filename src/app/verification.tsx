@@ -1,3 +1,5 @@
+import * as DocumentPicker from 'expo-document-picker';
+import { File as ExpoFile } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import {
@@ -34,6 +36,7 @@ type DocumentSide = 'front' | 'back' | 'document';
 type SelectedImage = {
   uri: string;
   fileName?: string;
+  mimeType?: string;
 };
 
 export default function VerificationScreen() {
@@ -154,6 +157,27 @@ export default function VerificationScreen() {
 });
   };
 
+const chooseDocument = async () => {
+  setShowSourceModal(false);
+
+  const result = await DocumentPicker.getDocumentAsync({
+    type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+
+  if (result.canceled || !result.assets?.length) return;
+
+  const asset = result.assets[0];
+
+  setCurrentImage({
+    uri: asset.uri,
+    fileName: asset.name,
+    mimeType: asset.mimeType ?? 'application/octet-stream',
+  });
+};
+
+
   const removeCurrentImage = () => {
     setCurrentImage(null);
   };
@@ -202,25 +226,30 @@ const handleSubmit = async () => {
 
     formData.append('documentType', documentType);
 
-    const appendImage = async (
-      fieldName: string,
-      image: SelectedImage
-    ) => {
-      const fileName = image.fileName || `${fieldName}.jpg`;
+   
+const appendImage = async (
+  fieldName: string,
+  image: SelectedImage
+) => {
+  const fileName = image.fileName || `${fieldName}.jpg`;
 
-      if (Platform.OS === 'web') {
-        const response = await fetch(image.uri);
-        const blob = await response.blob();
+  const mimeType =
+    image.mimeType ||
+    (fileName.toLowerCase().endsWith('.pdf')
+      ? 'application/pdf'
+      : 'image/jpeg');
 
-        formData.append(fieldName, blob, fileName);
-      } else {
-        formData.append(fieldName, {
-          uri: image.uri,
-          name: fileName,
-          type: 'image/jpeg',
-        } as any);
-      }
-    };
+  if (Platform.OS === 'web') {
+    const response = await fetch(image.uri);
+    const blob = await response.blob();
+
+    formData.append(fieldName, blob, fileName);
+  } else {
+    const file = new ExpoFile(image.uri);
+    formData.append(fieldName, file, fileName);
+  }
+};
+
 
     if (requiresFrontBack) {
       await appendImage('frontImage', frontImage!);
@@ -653,6 +682,26 @@ const handleSubmit = async () => {
                 ›
               </Text>
             </Pressable>
+
+<Pressable
+  style={styles.sourceOption}
+  onPress={chooseDocument}
+>
+  <View style={styles.sourceIcon}>
+    <Text>📄</Text>
+  </View>
+
+  <View style={styles.sourceInfo}>
+    <Text style={styles.sourceOptionTitle}>
+      Browse files
+    </Text>
+    <Text style={styles.sourceOptionText}>
+      Select an image or PDF document
+    </Text>
+  </View>
+
+  <Text style={styles.sourceArrow}>›</Text>
+</Pressable>
 
             <Text style={styles.cropNote}>
               You can crop the photo before confirming it.
