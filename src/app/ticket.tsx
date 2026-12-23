@@ -1,14 +1,18 @@
 
 import { getOperator, getTrip, getVehicle } from '@/data/transportData';
+import * as Print from 'expo-print';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import {
-    Image,
-    Pressable,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  Alert,
+  Image,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 
 export default function TicketScreen() {
@@ -66,6 +70,135 @@ const operator = trip
 const destinationCity = trip?.to || to || 'Yaoundé';
 const departureTime = trip?.departure || departure || '06:30';
 const arrivalTime = trip?.arrival || arrival || '13:00';
+
+const ticketHtml = `
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-family: Arial, sans-serif; padding: 25px; color: #26364A; }
+.ticket { border: 2px solid #D8E0E8; border-radius: 16px; overflow: hidden; }
+.header { background: #0B1F3A; color: white; padding: 25px; }
+.brand { font-size: 25px; font-weight: bold; }
+.sub { color: #7DBBFF; letter-spacing: 3px; }
+.content { padding: 22px; }
+.route { display: flex; justify-content: space-between; margin: 25px 0; }
+.city { font-size: 22px; font-weight: bold; }
+.section { border-top: 1px solid #D8E0E8; padding: 15px 0; }
+.label { color: #8492A3; font-size: 11px; font-weight: bold; margin-top: 12px; }
+.value { font-weight: bold; margin-top: 4px; }
+.reference { background: #EEF5FC; padding: 15px; border-radius: 8px; }
+.amount { color: #1976D2; font-size: 22px; font-weight: bold; }
+.footer { text-align: center; background: #F6F8FA; padding: 18px; }
+</style>
+</head>
+<body>
+<div class="ticket">
+  <div class="header">
+    <div class="brand">GODSPEED</div>
+    <div class="sub">MOBILITY</div>
+    <p>${operator?.displayName || 'GODSPEED VOYAGE'}</p>
+    <strong>PAID (DEMO) — BOOKING CONFIRMED</strong>
+  </div>
+  <div class="content">
+    <div class="route">
+      <div><div class="label">FROM</div><div class="city">${departureCity}</div><strong>${departureTime}</strong></div>
+      <div><div class="label">TO</div><div class="city">${destinationCity}</div><strong>${arrivalTime}</strong></div>
+    </div>
+    <div class="section">
+      <div class="label">TRAVEL DATE</div><div class="value">${date || trip?.date || 'Scheduled Trip'}</div>
+      <div class="label">PASSENGER</div><div class="value">${passengerName}</div>
+      <div class="label">PHONE</div><div class="value">${phone || '—'}</div>
+      <div class="label">VEHICLE</div><div class="value">${vehicle?.name || 'GodSpeed Coach'}</div>
+      <div class="label">SEATS</div><div class="value">${seats || 'Assigned at boarding'}</div>
+      <div class="label">PASSENGERS</div><div class="value">${passengers || '1'}</div>
+      <div class="label">PAYMENT METHOD</div><div class="value">${paymentLabel}</div>
+    </div>
+    <div class="reference">
+      <div class="label">BOOKING REFERENCE</div>
+      <div class="value">${reference}</div>
+      <div class="label">STATUS</div><div class="value">CONFIRMED</div>
+    </div>
+    <div class="section">
+      <div class="label">AMOUNT PAID (DEMO)</div>
+      <div class="amount">${totalAmount.toLocaleString()} FCFA</div>
+    </div>
+  </div>
+  <div class="footer">
+    <strong>GODSPEED MOBILITY</strong>
+    <p>Please present this ticket and a valid ID when boarding.</p>
+  </div>
+</div>
+</body>
+</html>
+`;
+
+const saveTicket = async () => {
+  try {
+    if (Platform.OS === 'web') {
+      await Print.printAsync({ html: ticketHtml });
+      return;
+    }
+
+    const file = await Print.printToFileAsync({ html: ticketHtml });
+
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'application/pdf',
+        dialogTitle: 'Save GodSpeed Ticket',
+        UTI: 'com.adobe.pdf',
+      });
+    } else {
+      Alert.alert('Ticket created', 'PDF saved temporarily at: ' + file.uri);
+    }
+  } catch (error) {
+    Alert.alert('Save failed', 'Could not save your ticket.');
+    console.error(error);
+  }
+};
+
+const shareTicket = async () => {
+  try {
+    if (Platform.OS === 'web') {
+      const shareApi = (navigator as any).share;
+
+      if (shareApi) {
+        await shareApi({
+          title: 'GodSpeed Mobility Ticket',
+          text: `Ticket ${reference}: ${departureCity} to ${destinationCity}.`,
+        });
+      } else {
+        await Print.printAsync({ html: ticketHtml });
+      }
+      return;
+    }
+
+    const file = await Print.printToFileAsync({ html: ticketHtml });
+
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'application/pdf',
+        dialogTitle: 'Share GodSpeed Ticket',
+        UTI: 'com.adobe.pdf',
+      });
+    } else {
+      Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
+    }
+  } catch (error) {
+    Alert.alert('Share failed', 'Could not share your ticket.');
+    console.error(error);
+  }
+};
+
+const printTicket = async () => {
+  try {
+    await Print.printAsync({ html: ticketHtml });
+  } catch (error) {
+    Alert.alert('Print failed', 'Could not open the print service.');
+    console.error(error);
+  }
+};
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -328,20 +461,23 @@ const arrivalTime = trip?.arrival || arrival || '13:00';
 <View style={styles.actions}>
   <Pressable
     style={styles.primaryAction}
-    onPress={() => {}}
+    onPress={saveTicket}
   >
-    <Text style={styles.primaryActionText}>
-      SAVE TICKET
-    </Text>
+    <Text style={styles.primaryActionText}>SAVE TICKET (PDF)</Text>
   </Pressable>
 
   <Pressable
     style={styles.secondaryAction}
-    onPress={() => {}}
+    onPress={shareTicket}
   >
-    <Text style={styles.secondaryActionText}>
-      SHARE TICKET
-    </Text>
+    <Text style={styles.secondaryActionText}>SHARE TICKET</Text>
+  </Pressable>
+
+  <Pressable
+    style={styles.secondaryAction}
+    onPress={printTicket}
+  >
+    <Text style={styles.secondaryActionText}>PRINT TICKET</Text>
   </Pressable>
 
   <Pressable
@@ -351,7 +487,7 @@ const arrivalTime = trip?.arrival || arrival || '13:00';
         pathname: '/receipt',
         params: {
           bookingReference: reference,
-            operatorId: operatorId || '',
+          operatorId: operatorId || '',
           from: departureCity,
           to: destinationCity,
           date: date || '',
@@ -367,9 +503,7 @@ const arrivalTime = trip?.arrival || arrival || '13:00';
       })
     }
   >
-    <Text style={styles.receiptActionText}>
-      VIEW PAYMENT RECEIPT
-    </Text>
+    <Text style={styles.receiptActionText}>VIEW PAYMENT RECEIPT</Text>
   </Pressable>
 </View>
 
